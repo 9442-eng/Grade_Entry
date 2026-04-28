@@ -81,10 +81,17 @@ export default function GradeInputPage() {
       const arrayBuffer = fileSystemManager.readFileSync(filePath) as ArrayBuffer
       const base64 = Taro.arrayBufferToBase64(arrayBuffer)
 
-      console.log('音频数据长度:', base64.length)
+      console.log('音频文件路径:', filePath)
+      console.log('ArrayBuffer 大小:', arrayBuffer.byteLength)
+      console.log('Base64 数据长度:', base64.length)
 
       // 调用语音识别接口
       const token = Taro.getStorageSync('token')
+      if (!token) {
+        throw new Error('未登录，请先登录')
+      }
+
+      console.log('调用 ASR 接口...')
       const res = await Network.request({
         url: '/api/asr/recognize',
         method: 'POST',
@@ -94,6 +101,8 @@ export default function GradeInputPage() {
         },
         data: { audioData: base64 }
       })
+
+      console.log('ASR 接口响应:', res.data)
 
       if (res.data.code === 200 && res.data.data.text) {
         const recognizedText = res.data.data.text
