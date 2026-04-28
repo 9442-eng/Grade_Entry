@@ -171,36 +171,48 @@ export default function GradeInputPage() {
           <CardTitle className="text-lg">成绩录入</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {isMiniApp && (
-            <View className="bg-gray-50 rounded-lg p-4">
-              <Text className="block text-sm font-medium text-gray-700 mb-2">
-                方式 1：语音录入（推荐）
-              </Text>
-              <Text className="block text-xs text-gray-500 mb-2">
-                点击录音按钮，说出：张三数学85分 或 学号001语文90分
-              </Text>
-              <View className="flex gap-2">
-                {!isRecording ? (
-                  <Button
-                    className="flex-1 bg-blue-500 hover:bg-blue-600"
-                    onClick={startRecord}
-                    disabled={loading}
-                  >
-                    <Mic size={20} color="#ffffff" className="mr-2" />
-                    {loading ? '处理中...' : '开始录音'}
-                  </Button>
-                ) : (
-                  <Button
-                    className="flex-1 bg-red-500 hover:bg-red-600"
-                    onClick={stopRecord}
-                  >
-                    <MicOff size={20} color="#ffffff" className="mr-2" />
-                    停止录音
-                  </Button>
-                )}
+          <View className="bg-gray-50 rounded-lg p-4">
+            <Text className="block text-sm font-medium text-gray-700 mb-2">
+              方式 1：语音录入
+            </Text>
+            {isMiniApp ? (
+              <>
+                <Text className="block text-xs text-gray-500 mb-2">
+                  点击录音按钮，说出：张三数学85分 或 学号001语文90分
+                </Text>
+                <View className="flex gap-2">
+                  {!isRecording ? (
+                    <Button
+                      className="flex-1 bg-blue-500 hover:bg-blue-600"
+                      onClick={startRecord}
+                      disabled={loading}
+                    >
+                      <Mic size={20} color="#ffffff" className="mr-2" />
+                      {loading ? '处理中...' : '开始录音'}
+                    </Button>
+                  ) : (
+                    <Button
+                      className="flex-1 bg-red-500 hover:bg-red-600"
+                      onClick={stopRecord}
+                    >
+                      <MicOff size={20} color="#ffffff" className="mr-2" />
+                      停止录音
+                    </Button>
+                  )}
+                </View>
+              </>
+            ) : (
+              <View className="flex flex-col items-center justify-center py-4 bg-blue-50 rounded-lg">
+                <Mic size={32} color="#3B82F6" className="mb-2" />
+                <Text className="block text-sm text-blue-700 text-center mb-1">
+                  语音录入仅在小程序中可用
+                </Text>
+                <Text className="block text-xs text-gray-500 text-center">
+                  请在微信小程序或抖音小程序中使用此功能
+                </Text>
               </View>
-            </View>
-          )}
+            )}
+          </View>
 
           <View className="bg-gray-50 rounded-lg p-4">
             <Text className="block text-sm font-medium text-gray-700 mb-2">
