@@ -23,3 +23,6 @@ export class SimpleJwtGuard {
     }
   }
 }
+
+// 别名，用于兼容
+export const JwtAuthGuard = SimpleJwtGuard
