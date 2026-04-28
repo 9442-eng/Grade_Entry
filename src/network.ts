@@ -36,4 +36,36 @@ export namespace Network {
             url: createUrl(option.url),
         })
     }
+
+    /**
+     * 请求类型定义
+     */
+    export interface RequestOptions {
+        url: string
+        method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'OPTIONS' | 'HEAD' | 'TRACE' | 'CONNECT'
+        data?: any
+        header?: Record<string, string>
+        dataType?: string
+        responseType?: 'text' | 'arraybuffer'
+        enableCache?: boolean
+        enableQuic?: boolean
+        timeout?: number
+    }
+
+    /**
+     * 扩展的请求方法，支持 responseType
+     */
+    export const requestExtended = (option: RequestOptions) => {
+        return Taro.request({
+            url: createUrl(option.url),
+            method: option.method || 'GET',
+            data: option.data,
+            header: option.header,
+            dataType: option.dataType || 'json',
+            responseType: option.responseType || 'text',
+            enableCache: option.enableCache,
+            enableQuic: option.enableQuic,
+            timeout: option.timeout
+        })
+    }
 }

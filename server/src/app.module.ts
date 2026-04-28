@@ -4,9 +4,10 @@ import { AppService } from '@/app.service';
 import { AuthModule } from '@/modules/auth/auth.module';
 import { StudentsModule } from '@/modules/students/students.module';
 import { GradesModule } from '@/modules/grades/grades.module';
+import { ASRModule } from '@/modules/asr/asr.module';
 
 @Module({
-  imports: [AuthModule, StudentsModule, GradesModule],
+  imports: [AuthModule, StudentsModule, GradesModule, ASRModule],
   controllers: [AppController],
   providers: [AppService],
 })
