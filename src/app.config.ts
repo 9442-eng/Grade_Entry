@@ -1,7 +1,4 @@
-// @ts-ignore
-import { defineAppConfig } from '@tarojs/taro'
-
-export default (defineAppConfig as any)({
+export default {
   pages: [
     'pages/login/index',
     'pages/home/index',
@@ -15,4 +12,4 @@ export default (defineAppConfig as any)({
     navigationBarTitleText: '成绩管理系统',
     navigationBarTextStyle: 'black'
   }
-})
+}

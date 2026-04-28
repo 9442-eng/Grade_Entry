@@ -1,6 +1,3 @@
-// @ts-ignore
-import { definePageConfig } from '@tarojs/taro'
-
-export default (definePageConfig as any)({
+export default {
   navigationBarTitleText: '学生信息'
-})
+}

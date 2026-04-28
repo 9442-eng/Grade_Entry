@@ -52,7 +52,7 @@ const getTabBarPages = (): Set<string> => {
 
 const getHomePage = (): string => {
   const app = Taro.getApp();
-  return app?.config?.pages?.[0] || 'pages/index/index';
+  return app?.config?.pages?.[0] || 'pages/login/index';
 };
 
 const cleanPath = (path: string): string => path.replace(/^\//, '');
