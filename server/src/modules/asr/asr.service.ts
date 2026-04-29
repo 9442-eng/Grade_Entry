@@ -17,15 +17,19 @@ export class ASRService {
   private config: BaiduASRConfig
   private accessToken: string
   private tokenExpireTime: number = 0
+  private cuid: string
 
   constructor() {
     this.config = {
       apiKey: process.env.BAIDU_ASR_API_KEY || '',
       secretKey: process.env.BAIDU_ASR_SECRET_KEY || ''
     }
+    // 生成唯一的设备标识符（使用时间戳，符合百度要求）
+    this.cuid = Date.now().toString()
     console.log('ASR Service 配置:', {
       apiKey: this.config.apiKey ? '已配置' : '未配置',
-      secretKey: this.config.secretKey ? '已配置' : '未配置'
+      secretKey: this.config.secretKey ? '已配置' : '未配置',
+      cuid: this.cuid
     })
   }
 
@@ -80,21 +84,19 @@ export class ASRService {
         format: 'wav',
         rate: 16000,
         channel: 1,
-        cuid: 'grade-system',
         len: audioBytesLength,
         speech: audioData
       }
       console.log('请求数据:', { ...requestData, speech: `length=${requestData.speech.length}`, bytes: audioBytesLength })
 
-      const response = await axios.post(
-        `https://vop.baidu.com/server_api?dev_pid=1537&token=${accessToken}`,
-        requestData,
-        {
-          headers: {
-            'Content-Type': 'application/json'
-          }
+      // 将 cuid 放在 URL 参数中
+      const url = `https://vop.baidu.com/server_api?dev_pid=1537&token=${accessToken}&cuid=${this.cuid}`
+
+      const response = await axios.post(url, requestData, {
+        headers: {
+          'Content-Type': 'application/json'
         }
-      )
+      })
 
       console.log('百度 API 响应:', {
         errNo: response.data.err_no,
