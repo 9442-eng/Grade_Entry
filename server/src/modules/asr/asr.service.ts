@@ -94,7 +94,7 @@ export class ASRService {
 
         // 从 WAV 文件头读取采样率（字节 24-27）
         rate = wavBuffer.readUInt32LE(24)
-        console.log(`从 WAV 文件头读取采样率: ${rate}Hz (类型: ${typeof rate}, 是否为整数: ${Number.isInteger(rate)})`)
+        console.log(`从 WAV 文件头读取采样率: ${rate}Hz`)
 
         // 查找 "data" 标记，PCM 数据在其后
         const dataIndex = wavBuffer.indexOf('data')
@@ -108,9 +108,11 @@ export class ASRService {
           console.log('未找到 data 标记，使用原始数据')
         }
       } else {
-        console.log('进入 PCM 数据分支')
+        console.log('进入 PCM 数据分支（前端已移除 WAV 文件头）')
         pcmData = audioData
-        rate = 8000
+        // 前端录音配置为 16000Hz，所以这里也使用 16000Hz
+        rate = 16000
+        console.log(`使用默认采样率: ${rate}Hz（匹配前端配置）`)
       }
 
       console.log(`最终使用的采样率: ${rate}Hz`)
@@ -123,26 +125,27 @@ export class ASRService {
       // 保留两位小数（百度 API 要求）
       const len = Math.round(audioDuration * 100) / 100
 
-      // 直接发送 WAV 格式数据给百度 API
-      const requestData = {
-        format: 'wav',                // 使用 WAV 格式
-        rate: rate.toString(),        // 采样率转换为字符串
-        channel: 1,                    // 单声道
-        len: len,                      // 音频时长（秒，保留两位小数）
-        speech: audioData              // WAV 格式的 base64 数据
-      }
       console.log('请求数据:', {
-        ...requestData,
-        speech: `length=${requestData.speech.length}`,
-        bytes: audioBytesLength,
-        duration: audioDuration.toFixed(4) + 's',
+        format: 'pcm',
+        rate: rate,
+        channel: 1,
         len: len,
-        rateType: typeof requestData.rate
+        bytes: pcmBytesLength,
+        duration: audioDuration.toFixed(4) + 's',
+        rateType: typeof rate
       })
 
-      // 将 cuid 放在 URL 参数中（百度 API 要求）
-      // 使用 dev_pid=1537（普通话极速版，支持 16kHz PCM）
-      const url = `https://vop.baidu.com/server_api?dev_pid=1537&token=${accessToken}&cuid=${this.cuid}`
+      // 使用请求体方式发送参数（百度 API 标准方式）
+      // 使用 dev_pid=1537（普通话，支持 8k/16k PCM）
+      const url = `https://vop.baidu.com/server_api?dev_pid=1537&cuid=${this.cuid}&token=${accessToken}`
+
+      const requestData = {
+        format: 'pcm',
+        rate: rate,
+        channel: 1,
+        len: len,
+        speech: pcmData
+      }
 
       const response = await axios.post(url, requestData, {
         headers: {
