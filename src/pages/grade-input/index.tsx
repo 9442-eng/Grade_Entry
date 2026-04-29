@@ -60,7 +60,7 @@ export default function GradeInputPage() {
 
     recorderManager.start({
       format: 'wav',
-      sampleRate: 16000,  // 改为 16kHz（与后端一致）
+      sampleRate: 16000,  // 16kHz 采样率（与百度 API dev_pid=1537 匹配）
       numberOfChannels: 1,
       frameSize: 50
     })

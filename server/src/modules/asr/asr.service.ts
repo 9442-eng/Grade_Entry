@@ -79,42 +79,69 @@ export class ASRService {
       // 计算原始音频数据的字节数（base64 解码后的字节数）
       const audioBytesLength = Math.floor((audioData.length * 3) / 4)
 
-      // 检查是否是 WAV 格式（包含 WAV 头）
-      let processedAudioData = audioData
-      let processedFormat = 'wav'
-      let processedLen = audioBytesLength
+      // 检测并提取 WAV 文件中的 PCM 数据
+      let pcmData: string
+      let rate: number
 
-      // 检查音频数据的前几个字节，看是否是 WAV 文件
-      const decodedBuffer = Buffer.from(audioData, 'base64')
-      if (decodedBuffer.length > 44 && decodedBuffer.toString('ascii', 0, 4) === 'RIFF' && decodedBuffer.toString('ascii', 8, 12) === 'WAVE') {
-        console.log('检测到 WAV 文件格式')
-        // 提取 PCM 数据（跳过 44 字节的 WAV 头）
-        const pcmData = decodedBuffer.slice(44)
-        processedAudioData = pcmData.toString('base64')
-        processedFormat = 'pcm'
-        processedLen = pcmData.length
-        console.log(`提取 PCM 数据: ${pcmData.length} 字节`)
+      // WAV 文件以 "UklGR" 开头
+      console.log('音频数据开头:', audioData.substring(0, 10))
+      console.log('是否以 UklGR 开头:', audioData.startsWith('UklGR'))
+
+      if (audioData.startsWith('UklGR')) {
+        console.log('进入 WAV 文件处理分支')
+        // 提取 WAV 文件中的 PCM 数据
+        const wavBuffer = Buffer.from(audioData, 'base64')
+
+        // 从 WAV 文件头读取采样率（字节 24-27）
+        rate = wavBuffer.readUInt32LE(24)
+        console.log(`从 WAV 文件头读取采样率: ${rate}Hz (类型: ${typeof rate}, 是否为整数: ${Number.isInteger(rate)})`)
+
+        // 查找 "data" 标记，PCM 数据在其后
+        const dataIndex = wavBuffer.indexOf('data')
+        if (dataIndex !== -1) {
+          // data 标记后 4 字节是数据长度，再后是 PCM 数据
+          const pcmStart = dataIndex + 8
+          pcmData = wavBuffer.subarray(pcmStart).toString('base64')
+          console.log('检测到 WAV 文件，提取 PCM 数据，提取后长度:', pcmData.length)
+        } else {
+          pcmData = audioData
+          console.log('未找到 data 标记，使用原始数据')
+        }
+      } else {
+        console.log('进入 PCM 数据分支')
+        pcmData = audioData
+        rate = 8000
       }
 
-      // 调用百度语音识别 API
+      console.log(`最终使用的采样率: ${rate}Hz`)
+
+      const pcmBytesLength = Math.floor((pcmData.length * 3) / 4)
+
+      // 计算音频时长（秒）
+      // 16kHz、单声道、16位音频：每秒 = rate * channel * 2 字节
+      const audioDuration = pcmBytesLength / (rate * 1 * 2)
+      // 保留两位小数（百度 API 要求）
+      const len = Math.round(audioDuration * 100) / 100
+
+      // 直接发送 WAV 格式数据给百度 API
       const requestData = {
-        format: processedFormat,
-        rate: 16000,  // 使用 16kHz 采样率
-        channel: 1,
-        len: processedLen,
-        speech: processedAudioData
+        format: 'wav',                // 使用 WAV 格式
+        rate: rate.toString(),        // 采样率转换为字符串
+        channel: 1,                    // 单声道
+        len: len,                      // 音频时长（秒，保留两位小数）
+        speech: audioData              // WAV 格式的 base64 数据
       }
       console.log('请求数据:', {
         ...requestData,
         speech: `length=${requestData.speech.length}`,
-        bytes: processedLen,
-        format: processedFormat,
-        rate: 16000,
-        channel: 1
+        bytes: audioBytesLength,
+        duration: audioDuration.toFixed(4) + 's',
+        len: len,
+        rateType: typeof requestData.rate
       })
 
       // 将 cuid 放在 URL 参数中（百度 API 要求）
-      // 使用 dev_pid=1537（普通话极速版）
+      // 使用 dev_pid=1537（普通话极速版，支持 16kHz PCM）
       const url = `https://vop.baidu.com/server_api?dev_pid=1537&token=${accessToken}&cuid=${this.cuid}`
 
       const response = await axios.post(url, requestData, {
