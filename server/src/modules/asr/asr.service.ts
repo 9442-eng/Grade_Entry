@@ -76,20 +76,45 @@ export class ASRService {
       const accessToken = await this.getAccessToken()
       console.log('Access Token 已获取:', accessToken ? '是' : '否')
 
-      // 计算原始音频数据的字节数（base64 长度的约 3/4）
-      const audioBytesLength = Math.floor(audioData.length * 0.75)
+      // 计算原始音频数据的字节数（base64 解码后的字节数）
+      const audioBytesLength = Math.floor((audioData.length * 3) / 4)
+
+      // 检查是否是 WAV 格式（包含 WAV 头）
+      let processedAudioData = audioData
+      let processedFormat = 'wav'
+      let processedLen = audioBytesLength
+
+      // 检查音频数据的前几个字节，看是否是 WAV 文件
+      const decodedBuffer = Buffer.from(audioData, 'base64')
+      if (decodedBuffer.length > 44 && decodedBuffer.toString('ascii', 0, 4) === 'RIFF' && decodedBuffer.toString('ascii', 8, 12) === 'WAVE') {
+        console.log('检测到 WAV 文件格式')
+        // 提取 PCM 数据（跳过 44 字节的 WAV 头）
+        const pcmData = decodedBuffer.slice(44)
+        processedAudioData = pcmData.toString('base64')
+        processedFormat = 'pcm'
+        processedLen = pcmData.length
+        console.log(`提取 PCM 数据: ${pcmData.length} 字节`)
+      }
 
       // 调用百度语音识别 API
       const requestData = {
-        format: 'wav',
-        rate: 16000,
+        format: processedFormat,
+        rate: 16000,  // 使用 16kHz 采样率
         channel: 1,
-        len: audioBytesLength,
-        speech: audioData
+        len: processedLen,
+        speech: processedAudioData
       }
-      console.log('请求数据:', { ...requestData, speech: `length=${requestData.speech.length}`, bytes: audioBytesLength })
+      console.log('请求数据:', {
+        ...requestData,
+        speech: `length=${requestData.speech.length}`,
+        bytes: processedLen,
+        format: processedFormat,
+        rate: 16000,
+        channel: 1
+      })
 
-      // 将 cuid 放在 URL 参数中
+      // 将 cuid 放在 URL 参数中（百度 API 要求）
+      // 使用 dev_pid=1537（普通话极速版）
       const url = `https://vop.baidu.com/server_api?dev_pid=1537&token=${accessToken}&cuid=${this.cuid}`
 
       const response = await axios.post(url, requestData, {

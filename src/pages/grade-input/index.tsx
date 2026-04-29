@@ -60,7 +60,7 @@ export default function GradeInputPage() {
 
     recorderManager.start({
       format: 'wav',
-      sampleRate: 16000,
+      sampleRate: 16000,  // 改为 16kHz（与后端一致）
       numberOfChannels: 1,
       frameSize: 50
     })
@@ -79,10 +79,16 @@ export default function GradeInputPage() {
       // 读取音频文件
       const fileSystemManager = Taro.getFileSystemManager()
       const arrayBuffer = fileSystemManager.readFileSync(filePath) as ArrayBuffer
-      const base64 = Taro.arrayBufferToBase64(arrayBuffer)
+      const wavData = new Uint8Array(arrayBuffer)
+
+      // WAV 文件头通常是 44 字节，移除头部，只保留 PCM 数据
+      const wavHeaderSize = 44
+      const pcmData = wavData.slice(wavHeaderSize)
+      const base64 = Taro.arrayBufferToBase64(pcmData.buffer as ArrayBuffer)
 
       console.log('音频文件路径:', filePath)
-      console.log('ArrayBuffer 大小:', arrayBuffer.byteLength)
+      console.log('WAV 数据大小:', arrayBuffer.byteLength)
+      console.log('PCM 数据大小:', pcmData.length)
       console.log('Base64 数据长度:', base64.length)
 
       // 调用语音识别接口
