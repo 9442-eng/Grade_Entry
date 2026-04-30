@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { Select, SelectTrigger, SelectContent, SelectItem } from '@/components/ui/select'
 import { Tabs, TabsTrigger } from '@/components/ui/tabs'
 import Taro from '@tarojs/taro'
 import { Network } from '@/network'
@@ -29,6 +30,7 @@ export default function StudentsPage() {
   const [classes, setClasses] = useState<Class[]>([])
   const [loading, setLoading] = useState(false)
   const [activeTab, setActiveTab] = useState('students')
+  const [filterClassId, setFilterClassId] = useState('') // 筛选班级的ID
 
   // 手动录入弹窗
   const [showAddDialog, setShowAddDialog] = useState(false)
@@ -47,12 +49,24 @@ export default function StudentsPage() {
     fetchClasses()
   }, [])
 
+  // 监听班级筛选变化
+  useEffect(() => {
+    if (activeTab === 'students') {
+      fetchStudents()
+    }
+  }, [filterClassId])
+
   const fetchStudents = async () => {
     try {
       const token = Taro.getStorageSync('token')
+      const params: any = {}
+      if (filterClassId) {
+        params.class_id = filterClassId
+      }
       const res = await Network.request({
         url: '/api/students',
-        header: { Authorization: `Bearer ${token}` }
+        header: { Authorization: `Bearer ${token}` },
+        data: params
       })
       if (res.data.code === 200) {
         setStudents(res.data.data || [])
@@ -370,34 +384,36 @@ export default function StudentsPage() {
             </Text>
           </View>
 
-          <View className="flex gap-2">
+          <View className="flex flex-col gap-2">
+            <View className="flex gap-2">
+              <Button
+                className="flex-1 bg-gray-500"
+                onClick={handleDownloadTemplate}
+              >
+                <Download size={18} color="#ffffff" className="mr-2" />
+                下载模板
+              </Button>
+              <Button
+                className="flex-1 bg-blue-500"
+                onClick={() => {
+                  if (classes.length === 0) {
+                    Taro.showToast({ title: '请先创建班级', icon: 'none' })
+                    return
+                  }
+                  setShowImportDialog(true)
+                }}
+                disabled={loading}
+              >
+                <Upload size={18} color="#ffffff" className="mr-2" />
+                导入名单
+              </Button>
+            </View>
             <Button
-              className="flex-1 bg-gray-500"
-              onClick={handleDownloadTemplate}
-            >
-              <Download size={18} color="#ffffff" className="mr-2" />
-              下载模板
-            </Button>
-            <Button
-              className="flex-1 bg-blue-500"
-              onClick={() => {
-                if (classes.length === 0) {
-                  Taro.showToast({ title: '请先创建班级', icon: 'none' })
-                  return
-                }
-                setShowImportDialog(true)
-              }}
-              disabled={loading}
-            >
-              <Upload size={18} color="#ffffff" className="mr-2" />
-              导入名单
-            </Button>
-            <Button
-              className="flex-1 bg-green-500"
+              className="w-full bg-green-500"
               onClick={() => setShowAddDialog(true)}
             >
               <Plus size={18} color="#ffffff" className="mr-2" />
-              手动录入
+              手动录入学生
             </Button>
           </View>
         </CardContent>
@@ -405,10 +421,34 @@ export default function StudentsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg flex items-center">
-            <Users size={20} color="#1890ff" className="mr-2" />
-            学生列表 ({students.length})
-          </CardTitle>
+          <View className="flex items-center justify-between mb-2">
+            <CardTitle className="text-lg flex items-center">
+              <Users size={20} color="#1890ff" className="mr-2" />
+              学生列表 ({students.length})
+            </CardTitle>
+          </View>
+          {/* 班级筛选 */}
+          <View className="w-full">
+            <Select value={filterClassId} onValueChange={setFilterClassId}>
+              <SelectTrigger className="w-full">
+                <View className="flex items-center">
+                  <Text className="text-sm text-gray-600">
+                    {filterClassId 
+                      ? classes.find(c => c.id === filterClassId)?.name || '全部班级'
+                      : '全部班级'}
+                  </Text>
+                </View>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">全部班级</SelectItem>
+                {classes.map((cls) => (
+                  <SelectItem key={cls.id} value={cls.id}>
+                    {cls.name} ({cls.student_count}人)
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </View>
         </CardHeader>
         <CardContent>
           {students.length === 0 ? (

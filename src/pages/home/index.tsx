@@ -10,7 +10,6 @@ import {
   GraduationCap,
   List,
   Mic,
-  Download,
   ShieldCheck
 } from 'lucide-react-taro'
 
@@ -157,52 +156,30 @@ export default function HomePage() {
           </View>
         </View>
 
-        {/* 其他功能区 */}
+        {/* 成绩管理区 */}
         <View className="bg-white rounded-2xl p-4 shadow-sm">
           <Text className="block text-sm font-semibold text-gray-700 mb-3 px-1">
             成绩管理
           </Text>
-          <View className="space-y-3">
-            <Card
-              className="cursor-pointer hover:shadow-md transition-all"
-              onClick={() => handleNavigate('/pages/grade-list/index')}
-            >
-              <CardContent className="p-4 flex items-center">
-                <View className="w-11 h-11 bg-purple-50 rounded-lg flex items-center justify-center mr-4">
-                  <List size={22} color="#a855f7" />
-                </View>
-                <View className="flex-1">
-                  <Text className="block text-base font-semibold text-gray-900 mb-1">
-                    成绩列表
-                  </Text>
-                  <Text className="block text-xs text-gray-500">
-                    查看所有成绩记录
-                  </Text>
-                </View>
-                <Text className="text-gray-400 text-xl">›</Text>
-              </CardContent>
-            </Card>
-
-            <Card
-              className="cursor-pointer hover:shadow-md transition-all"
-              onClick={() => handleNavigate('/pages/grade-list/index?tab=export')}
-            >
-              <CardContent className="p-4 flex items-center">
-                <View className="w-11 h-11 bg-orange-50 rounded-lg flex items-center justify-center mr-4">
-                  <Download size={22} color="#f97316" />
-                </View>
-                <View className="flex-1">
-                  <Text className="block text-base font-semibold text-gray-900 mb-1">
-                    成绩导出
-                  </Text>
-                  <Text className="block text-xs text-gray-500">
-                    导出 Excel 统计报表
-                  </Text>
-                </View>
-                <Text className="text-gray-400 text-xl">›</Text>
-              </CardContent>
-            </Card>
-          </View>
+          <Card
+            className="cursor-pointer hover:shadow-md transition-all"
+            onClick={() => handleNavigate('/pages/grade-list/index')}
+          >
+            <CardContent className="p-4 flex items-center">
+              <View className="w-11 h-11 bg-purple-50 rounded-lg flex items-center justify-center mr-4">
+                <List size={22} color="#a855f7" />
+              </View>
+              <View className="flex-1">
+                <Text className="block text-base font-semibold text-gray-900 mb-1">
+                  成绩管理
+                </Text>
+                <Text className="block text-xs text-gray-500">
+                  查看、筛选和导出成绩
+                </Text>
+              </View>
+              <Text className="text-gray-400 text-xl">›</Text>
+            </CardContent>
+          </Card>
         </View>
       </View>
 
