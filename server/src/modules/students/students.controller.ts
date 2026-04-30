@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, UseInterceptors, UploadedFile, HttpCode, Headers, Res } from '@nestjs/common'
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseInterceptors, UploadedFile, HttpCode, Headers, Res } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
 import { StudentsService } from './students.service'
@@ -46,7 +46,7 @@ export class StudentsController {
 
   @Get()
   @HttpCode(200)
-  async getAll(@Headers('authorization') authHeader: string, @Body('class_id') classId?: string) {
+  async getAll(@Headers('authorization') authHeader: string, @Query('class_id') classId?: string) {
     try {
       const userId = await this.getUserId(authHeader)
       const students = await this.studentsService.getStudents(userId, classId)
