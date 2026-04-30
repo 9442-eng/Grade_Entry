@@ -6,9 +6,9 @@ import * as crypto from 'crypto';
 export class AsrService {
   private readonly logger = new Logger(AsrService.name);
 
-  private readonly BAIDU_API_KEY = process.env.BAIDU_API_KEY || 'lv39tbf2MmkqTmgf4xZK0c62';
-  private readonly BAIDU_SECRET_KEY = process.env.BAIDU_SECRET_KEY || 'ZaEN8sfC9IKFY3W3GWHbkVuU6JCOsidD';
-  private readonly BAIDU_APP_ID = process.env.BAIDU_APP_ID || '118106448';
+  private readonly BAIDU_API_KEY = process.env.BAIDU_ASR_API_KEY || 'lv39tbf2MmkqTmgf4xZK0c62';
+  private readonly BAIDU_SECRET_KEY = process.env.BAIDU_ASR_SECRET_KEY || 'ZaEN8sfC9IKFY3W3GWHbkVuU6JCOsidD';
+  private readonly BAIDU_APP_ID = process.env.BAIDU_ASR_APP_ID || '118106448';
 
   private cachedToken: string | null = null;
   private tokenExpireTime: number = 0;
@@ -70,7 +70,7 @@ export class AsrService {
       // 解析 WAV 文件头
       audioFormat = 'wav';
       sampleRate = wavBuffer.readUInt32LE(24);
-      const channels = wavBuffer.readUInt16LE(22);
+      const channels = wavBuffer.readUInt16LE(22) || 2;
       const bitsPerSample = wavBuffer.readUInt16LE(34);
 
       this.logger.log(`WAV 格式参数: 采样率=${sampleRate}Hz, 声道=${channels}, 位深=${bitsPerSample}`);
@@ -95,18 +95,18 @@ export class AsrService {
 
     this.logger.log(`音频数据: 大小=${pcmData.length} bytes, 时长=${duration.toFixed(2)}s`);
 
-    // 获取 access token
-    const accessToken = await this.getAccessToken();
-
-    // 使用 dev_pid 1537（普通话模型，支持 16kHz 和 8kHz）
+    // 使用 dev_pid 1537（普通话模型）
     const devPid = 1537;
     const cuid = `grade_${Date.now()}`;
 
-    // 重要：将所有参数放在请求体中，而不是 URL 参数中
+    // 获取 access token 进行认证
+    const accessToken = await this.getAccessToken();
+
+    // 重要：使用 token 作为认证方式
     const requestBody = {
       format: audioFormat,
       rate: sampleRate,
-      channel: 1,
+      channel: 1,  // 百度短语音识别只支持单声道
       len: pcmData.length,
       speech: pcmData.toString('base64'),
       dev_pid: devPid,
@@ -114,7 +114,7 @@ export class AsrService {
       token: accessToken,
     };
 
-    this.logger.log(`请求参数: format=${audioFormat}, rate=${sampleRate}, len=${pcmData.length}, dev_pid=${devPid}`);
+    this.logger.log(`请求参数: format=${audioFormat}, rate=${sampleRate}, channel=1, len=${pcmData.length}, dev_pid=${devPid}`);
 
     // 调用百度语音识别 API
     const url = 'https://vop.baidu.com/server_api';
