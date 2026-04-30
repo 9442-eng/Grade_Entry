@@ -70,10 +70,10 @@ export class GradesController {
 
   @Post('text-input')
   @HttpCode(200)
-  async textInput(@Headers('authorization') authHeader: string, @Body() body: { text: string }, @Res() res: Response) {
+  async textInput(@Headers('authorization') authHeader: string, @Body() body: { text: string; class_id?: string }, @Res() res: Response) {
     try {
       const userId = await this.getUserId(authHeader)
-      const result = await this.gradesService.parseGradeText(userId, body.text)
+      const result = await this.gradesService.parseGradeText(userId, body.text, body.class_id)
       res.json({ code: 200, msg: 'success', data: result })
     } catch (error) {
       res.json({ code: 400, msg: error.message || '录入失败', data: null })

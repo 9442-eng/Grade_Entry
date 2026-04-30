@@ -2,49 +2,41 @@ import { useState, useEffect } from 'react'
 import { View, Text } from '@tarojs/components'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
-import Taro from '@tarojs/taro'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Badge } from '@/components/ui/badge'
 import { Network } from '@/network'
-import { Download, Trash2, Users } from 'lucide-react-taro'
+import Taro from '@tarojs/taro'
+import { Download, RefreshCw, FileSpreadsheet, List } from 'lucide-react-taro'
 
 interface Grade {
   id: string
-  student_id: string
-  grade: number
+  student_name: string
+  student_no: string
   subject: string
-  exam_type: string
-  exam_date: string
-  remark?: string
+  score: number
+  class_name: string
   created_at: string
-  student?: {
-    name: string
-    student_no: string
-    class_id?: string
-    classes?: { name: string }
-  }
 }
 
 interface Class {
   id: string
   name: string
-  student_count: number
+  student_count?: number
 }
 
 export default function GradeListPage() {
   const [grades, setGrades] = useState<Grade[]>([])
   const [classes, setClasses] = useState<Class[]>([])
+  const [selectedClassId, setSelectedClassId] = useState<string>('')
   const [loading, setLoading] = useState(false)
-  const [selectedClass, setSelectedClass] = useState<string>('')
-  const [downloading, setDownloading] = useState(false)
+  const [activeTab, setActiveTab] = useState<string>('list')
 
   useEffect(() => {
     fetchClasses()
     fetchGrades()
   }, [])
-
-  useEffect(() => {
-    fetchGrades(selectedClass)
-  }, [selectedClass])
 
   const fetchClasses = async () => {
     try {
@@ -61,15 +53,21 @@ export default function GradeListPage() {
     }
   }
 
-  const fetchGrades = async (classId?: string) => {
+  const fetchGrades = async () => {
+    setLoading(true)
     try {
-      setLoading(true)
       const token = Taro.getStorageSync('token')
-      const params = classId ? `?class_id=${classId}` : ''
+      const params: Record<string, string> = {}
+      if (selectedClassId) {
+        params.class_id = selectedClassId
+      }
+      
       const res = await Network.request({
-        url: `/api/grades${params}`,
-        header: { Authorization: `Bearer ${token}` }
+        url: '/api/grades',
+        header: { Authorization: `Bearer ${token}` },
+        data: params
       })
+      
       if (res.data.code === 200) {
         setGrades(res.data.data || [])
       }
@@ -80,276 +78,253 @@ export default function GradeListPage() {
     }
   }
 
+  const handleClassChange = (value: string) => {
+    setSelectedClassId(value === 'all' ? '' : value)
+  }
+
   const handleExport = async () => {
     try {
-      setDownloading(true)
-      Taro.showLoading({ title: '导出中...' })
       const token = Taro.getStorageSync('token')
-      const classId = selectedClass ? `?class_id=${selectedClass}` : ''
+      if (!token) {
+        Taro.showToast({ title: '请先登录', icon: 'none' })
+        return
+      }
+
+      setLoading(true)
       
-      const res = await Network.requestExtended({
-        url: `/api/grades/export${classId}`,
+      const params: Record<string, string> = {}
+      if (selectedClassId) {
+        params.class_id = selectedClassId
+      }
+
+      // 构建查询参数
+      const queryString = Object.entries(params)
+        .map(([k, v]) => `${k}=${v}`)
+        .join('&')
+      const url = `/api/grades/export${queryString ? '?' + queryString : ''}`
+
+      const res = await Network.request({
+        url,
         method: 'GET',
         header: { Authorization: `Bearer ${token}` },
         responseType: 'arraybuffer'
       })
 
-      const fs = Taro.getFileSystemManager()
-      const filename = selectedClass 
-        ? `grades_${classes.find(c => c.id === selectedClass)?.name || 'class'}.xlsx`
-        : 'grades_all.xlsx'
-      const tempFilePath = `${Taro.env.USER_DATA_PATH}/${filename}`
-      
-      const uint8Array = new Uint8Array(res.data as ArrayBuffer)
-      let binary = ''
-      for (let i = 0; i < uint8Array.length; i++) {
-        binary += String.fromCharCode(uint8Array[i])
-      }
-      
-      fs.writeFile({
-        filePath: tempFilePath,
-        data: binary,
-        encoding: 'binary',
-        success: () => {
-          Taro.hideLoading()
-          Taro.openDocument({
-            filePath: tempFilePath,
-            fileType: 'xlsx',
-            success: () => {
-              Taro.showToast({ title: '导出成功', icon: 'success' })
-            },
-            fail: () => {
-              Taro.showToast({ title: '打开失败', icon: 'none' })
-            }
-          })
-        },
-        fail: () => {
-          Taro.hideLoading()
-          Taro.showToast({ title: '保存失败', icon: 'none' })
-        }
-      })
-    } catch (error) {
-      console.error('导出失败', error)
-      Taro.hideLoading()
-      Taro.showToast({ title: '导出失败', icon: 'none' })
-    } finally {
-      setDownloading(false)
-    }
-  }
-
-  const handleDeleteGrade = (grade: Grade) => {
-    Taro.showModal({
-      title: '确认删除',
-      content: `确定要删除 "${grade.student?.name}" 的成绩吗？`,
-      success: async (res) => {
-        if (res.confirm) {
-          try {
-            const token = Taro.getStorageSync('token')
-            const result = await Network.request({
-              url: `/api/grades/${grade.id}`,
-              method: 'DELETE',
-              header: { Authorization: `Bearer ${token}` }
+      if (res.statusCode === 200 && res.data) {
+        // 保存文件
+        const fileName = selectedClassId 
+          ? `成绩_${classes.find(c => c.id === selectedClassId)?.name || '班级'}_${Date.now()}.xlsx`
+          : `成绩_全部_${Date.now()}.xlsx`
+        
+        // 将 arrayBuffer 转换为 base64
+        const base64 = Taro.arrayBufferToBase64(res.data as ArrayBuffer)
+        const filePath = `${Taro.env.USER_DATA_PATH}/${fileName}`
+        
+        Taro.getFileSystemManager().writeFile({
+          filePath,
+          data: base64,
+          encoding: 'base64',
+          success: () => {
+            Taro.openDocument({
+              filePath,
+              fileType: 'xlsx',
+              showMenu: true,
+              success: () => {
+                Taro.showToast({ title: '导出成功', icon: 'success' })
+              }
             })
-            if (result.data.code === 200) {
-              Taro.showToast({ title: '删除成功', icon: 'success' })
-              fetchGrades(selectedClass)
-            } else {
-              Taro.showToast({ title: result.data.msg || '删除失败', icon: 'none' })
-            }
-          } catch (error) {
-            Taro.showToast({ title: '删除失败', icon: 'none' })
+          },
+          fail: (err) => {
+            console.error('保存文件失败', err)
+            Taro.showToast({ title: '导出失败', icon: 'none' })
           }
-        }
+        })
+      } else {
+        Taro.showToast({ title: res.data?.msg || '导出失败', icon: 'none' })
       }
-    })
-  }
-
-  const formatDate = (dateStr: string) => {
-    if (!dateStr) return ''
-    const date = new Date(dateStr)
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-  }
-
-  const getGradeColor = (grade: number) => {
-    if (grade >= 90) return 'text-green-600'
-    if (grade >= 80) return 'text-blue-600'
-    if (grade >= 60) return 'text-orange-600'
-    return 'text-red-600'
-  }
-
-  const getGradeBadge = (grade: number) => {
-    if (grade >= 90) return 'bg-green-100 text-green-800'
-    if (grade >= 80) return 'bg-blue-100 text-blue-800'
-    if (grade >= 60) return 'bg-orange-100 text-orange-800'
-    return 'bg-red-100 text-red-800'
-  }
-
-  // 按学生分组显示成绩
-  const groupedGrades = grades.reduce((acc, grade) => {
-    const studentId = grade.student_id
-    if (!acc[studentId]) {
-      acc[studentId] = {
-        student: grade.student,
-        grades: []
-      }
+    } catch (error: any) {
+      console.error('导出失败', error)
+      Taro.showToast({ title: error.message || '导出失败', icon: 'none' })
+    } finally {
+      setLoading(false)
     }
-    acc[studentId].grades.push(grade)
-    return acc
-  }, {} as Record<string, { student?: Grade['student']; grades: Grade[] }>)
+  }
 
-  const getAverageGrade = (gradesList: Grade[]) => {
-    if (gradesList.length === 0) return 0
-    const sum = gradesList.reduce((acc, g) => acc + g.grade, 0)
-    return (sum / gradesList.length).toFixed(1)
+  // 计算统计数据
+  const stats = {
+    total: grades.length,
+    subjects: [...new Set(grades.map(g => g.subject))],
+    avgScore: grades.length > 0 
+      ? (grades.reduce((sum, g) => sum + g.score, 0) / grades.length).toFixed(1)
+      : '0'
   }
 
   return (
     <View className="min-h-screen bg-gray-50 p-4">
-      {/* 筛选和操作栏 */}
-      <Card className="mb-4">
-        <CardContent className="p-4">
-          <View className="flex items-center gap-3">
-            <View className="flex-1">
-              <Select value={selectedClass} onValueChange={setSelectedClass}>
-              <SelectTrigger className="w-full h-10 px-3">
-                <View className="flex items-center">
-                  <Users size={16} color="#6b7280" className="mr-2" />
-                  <SelectValue placeholder="全部班级" />
-                </View>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">全部班级</SelectItem>
-                {classes.map((cls) => (
-                  <SelectItem key={cls.id} value={cls.id}>
-                    {cls.name} ({cls.student_count}人)
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            </View>
-            <Button
-              onClick={handleExport}
-              disabled={downloading}
-              className="bg-green-500"
-            >
-              <Download size={18} color="#ffffff" className="mr-2" />
-              {downloading ? '导出中...' : '导出'}
-            </Button>
-          </View>
-        </CardContent>
-      </Card>
-
       {/* 统计卡片 */}
       <View className="grid grid-cols-3 gap-3 mb-4">
         <Card>
           <CardContent className="p-3 text-center">
-            <Text className="block text-2xl font-bold text-blue-600">{grades.length}</Text>
+            <Text className="block text-2xl font-bold text-blue-600">{stats.total}</Text>
             <Text className="block text-xs text-gray-500">成绩记录</Text>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-3 text-center">
-            <Text className="block text-2xl font-bold text-green-600">
-              {Object.keys(groupedGrades).length}
-            </Text>
-            <Text className="block text-xs text-gray-500">学生人数</Text>
+            <Text className="block text-2xl font-bold text-green-600">{stats.subjects.length}</Text>
+            <Text className="block text-xs text-gray-500">科目数</Text>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-3 text-center">
-            <Text className="block text-2xl font-bold text-orange-600">
-              {grades.length > 0 
-                ? (grades.reduce((acc, g) => acc + g.grade, 0) / grades.length).toFixed(1)
-                : '0'}
-            </Text>
+            <Text className="block text-2xl font-bold text-orange-600">{stats.avgScore}</Text>
             <Text className="block text-xs text-gray-500">平均分</Text>
           </CardContent>
         </Card>
       </View>
 
-      {/* 成绩列表 */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">
-            成绩详情 ({grades.length} 条记录)
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <View className="flex justify-center py-8">
-              <Text className="block text-gray-500">加载中...</Text>
+      {/* 班级筛选 */}
+      <Card className="mb-4">
+        <CardContent className="p-4">
+          <View className="flex gap-3 items-center">
+            <View className="flex-1">
+              <Select value={selectedClassId || 'all'} onValueChange={handleClassChange}>
+                <SelectTrigger className="w-full bg-white">
+                  <SelectValue placeholder="全部班级" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">全部班级</SelectItem>
+                  {classes.map(cls => (
+                    <SelectItem key={cls.id} value={cls.id}>
+                      {cls.name} ({cls.student_count || 0}人)
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </View>
-          ) : grades.length === 0 ? (
-            <View className="flex flex-col items-center justify-center py-12">
-              <Text className="block text-gray-500 text-center">
-                暂无成绩记录{'\n'}请先到录入页面添加成绩
-              </Text>
-            </View>
-          ) : (
-            <View className="space-y-4">
-              {Object.entries(groupedGrades).map(([studentId, { student, grades: studentGrades }]) => (
-                <View key={studentId} className="bg-gray-50 rounded-lg p-3">
-                  {/* 学生信息 */}
-                  <View className="flex justify-between items-start mb-2">
-                    <View>
-                      <Text className="block text-sm font-medium text-gray-900">
-                        {student?.name || '未知学生'}
-                      </Text>
-                      <Text className="block text-xs text-gray-500">
-                        学号：{student?.student_no || '-'} | 
-                        班级：{student?.classes?.name || '未分班'}
-                      </Text>
-                    </View>
-                    <View className="text-right">
-                      <Text className="block text-xs text-gray-500">平均分</Text>
-                      <Text className={`block text-lg font-bold ${getGradeColor(Number(getAverageGrade(studentGrades)))}`}>
-                        {getAverageGrade(studentGrades)}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* 成绩详情 */}
-                  <View className="space-y-2 mt-3 border-t border-gray-200 pt-3">
-                    {studentGrades.map((grade) => (
-                      <View key={grade.id} className="flex justify-between items-center">
-                        <View>
-                          <View className="flex items-center gap-2">
-                            <Text className="block text-xs text-gray-600">
-                              {grade.subject} · {grade.exam_type}
-                            </Text>
-                            {grade.exam_date && (
-                              <Text className="block text-xs text-gray-400">
-                                {formatDate(grade.exam_date)}
-                              </Text>
-                            )}
-                          </View>
-                          {grade.remark && (
-                            <Text className="block text-xs text-gray-400 mt-1">
-                              备注：{grade.remark}
-                            </Text>
-                          )}
-                        </View>
-                        <View className="flex items-center gap-2">
-                          <View className={`px-2 py-1 rounded text-sm font-medium ${getGradeBadge(grade.grade)}`}>
-                            {grade.grade}
-                          </View>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleDeleteGrade(grade)}
-                          >
-                            <Trash2 size={14} color="#ff4444" />
-                          </Button>
-                        </View>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-              ))}
-            </View>
-          )}
+            <Button 
+              variant="outline" 
+              size="icon" 
+              onClick={fetchGrades}
+              disabled={loading}
+            >
+              <RefreshCw size={18} color="#3B82F6" className={loading ? 'animate-spin' : ''} />
+            </Button>
+          </View>
         </CardContent>
       </Card>
+
+      {/* 列表/导出切换 */}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="mb-4">
+        <TabsList className="w-full grid grid-cols-2">
+          <TabsTrigger value="list" className="flex items-center gap-2">
+            <List size={16} color="#3B82F6" />
+            成绩列表
+          </TabsTrigger>
+          <TabsTrigger value="export" className="flex items-center gap-2">
+            <FileSpreadsheet size={16} color="#3B82F6" />
+            导出成绩
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {/* 成绩列表 */}
+      {activeTab === 'list' && (
+        <Card>
+          <CardHeader>
+            <View className="flex justify-between items-center">
+              <CardTitle className="text-lg">成绩列表</CardTitle>
+              <Badge variant="secondary">{grades.length} 条</Badge>
+            </View>
+          </CardHeader>
+          <CardContent>
+            {loading ? (
+              <View className="flex justify-center items-center py-8">
+                <Text className="text-gray-500">加载中...</Text>
+              </View>
+            ) : grades.length === 0 ? (
+              <View className="flex flex-col items-center justify-center py-8 text-gray-400">
+                <Text className="block text-sm">暂无成绩数据</Text>
+                <Text className="block text-xs mt-1">请先在录入页面添加成绩</Text>
+              </View>
+            ) : (
+              <View className="overflow-x-auto -mx-4 px-4">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>班级</TableHead>
+                      <TableHead>姓名</TableHead>
+                      <TableHead>科目</TableHead>
+                      <TableHead className="text-right">分数</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {grades.map((grade) => (
+                      <TableRow key={grade.id}>
+                        <TableCell className="font-medium">{grade.class_name}</TableCell>
+                        <TableCell>
+                          <View>
+                            <Text className="block text-sm">{grade.student_name}</Text>
+                            <Text className="block text-xs text-gray-400">{grade.student_no}</Text>
+                          </View>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline">{grade.subject}</Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Text className="block text-lg font-bold text-blue-600">{grade.score}</Text>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </View>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* 导出页面 */}
+      {activeTab === 'export' && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">导出成绩</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <View className="bg-blue-50 rounded-lg p-4">
+              <Text className="block text-sm font-medium text-gray-700 mb-2">
+                导出设置
+              </Text>
+              <View className="space-y-2 text-sm text-gray-600">
+                <Text className="block">
+                  • 导出范围：{selectedClassId 
+                    ? classes.find(c => c.id === selectedClassId)?.name || '未知班级'
+                    : '全部班级'}
+                </Text>
+                <Text className="block">
+                  • 成绩记录：{grades.length} 条
+                </Text>
+                <Text className="block">
+                  • 包含字段：班级、姓名、学号、科目、分数、录入时间
+                </Text>
+              </View>
+            </View>
+
+            <Button
+              className="w-full bg-green-500 hover:bg-green-600"
+              onClick={handleExport}
+              disabled={loading || grades.length === 0}
+            >
+              <Download size={20} color="#ffffff" className="mr-2" />
+              {loading ? '导出中...' : '导出为 Excel'}
+            </Button>
+
+            <Text className="block text-xs text-gray-400 text-center">
+              导出后将自动打开文件，可保存或分享
+            </Text>
+          </CardContent>
+        </Card>
+      )}
     </View>
   )
 }

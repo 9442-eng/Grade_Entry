@@ -146,7 +146,7 @@ export class GradesService {
     return { success: true }
   }
 
-  async parseGradeText(userId: string, text: string) {
+  async parseGradeText(userId: string, text: string, classId?: string) {
     const pattern = /([^\d]+)(\d*[\u4e00-\u9fa5]+|[\u4e00-\u9fa5]+\d*)(\d+)分/
     const match = text.match(pattern)
 
@@ -162,14 +162,24 @@ export class GradesService {
       throw new Error('识别信息不完整')
     }
 
-    const { data: students } = await this.client
+    // 构建查询条件
+    const query = this.client
       .from('students')
-      .select('id')
+      .select('id, name')
       .eq('user_id', userId)
       .eq('name', studentName)
-      .maybeSingle()
+    
+    // 如果指定了班级，只在该班级内查找
+    if (classId) {
+      query.eq('class_id', classId)
+    }
+    
+    const { data: students } = await query.maybeSingle()
 
     if (!students) {
+      if (classId) {
+        throw new Error(`班级内未找到学生：${studentName}`)
+      }
       throw new Error(`未找到学生：${studentName}`)
     }
 

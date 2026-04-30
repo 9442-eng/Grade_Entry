@@ -56,6 +56,30 @@ export class StudentsController {
     }
   }
 
+  // 获取班级学生姓名列表，用于语音识别匹配
+  @Get('class/:classId/names')
+  @HttpCode(200)
+  async getClassStudentNames(@Param('classId') classId: string, @Headers('authorization') authHeader: string) {
+    try {
+      const userId = await this.getUserId(authHeader)
+      const students = await this.studentsService.getStudents(userId, classId)
+      // 只返回姓名和学号列表
+      const names = students.map(s => s.name)
+      const studentNos = students.map(s => s.student_no)
+      return { 
+        code: 200, 
+        msg: 'success', 
+        data: { 
+          students: students.map(s => ({ id: s.id, name: s.name, student_no: s.student_no })),
+          names,
+          studentNos 
+        } 
+      }
+    } catch (error) {
+      return { code: 400, msg: error.message || '查询失败', data: null }
+    }
+  }
+
   @Post()
   @HttpCode(200)
   async create(@Body() body: { name: string; student_no: string; class_id?: string }, @Headers('authorization') authHeader: string) {
