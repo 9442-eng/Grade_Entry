@@ -19,15 +19,17 @@ export class StudentsController {
 
   @Post('upload')
   @HttpCode(200)
-  @UseInterceptors(FileInterceptor('file'))
-  async upload(@UploadedFile() file: Express.Multer.File, @Body() body: { class_id?: string }, @Headers('authorization') authHeader: string) {
+  async upload(@Body() body: { file: string; class_id?: string }, @Headers('authorization') authHeader: string) {
     try {
       const userId = await this.getUserId(authHeader)
 
-      const { read } = require('xlsx')
-      const workbook = read(file.buffer, { type: 'buffer' })
+      // 解析 base64 文件数据
+      const fileBuffer = Buffer.from(body.file, 'base64')
+
+      const xlsx = require('xlsx')
+      const workbook = xlsx.read(fileBuffer, { type: 'buffer' })
       const sheet = workbook.Sheets[workbook.SheetNames[0]]
-      const jsonData = read.utils.sheet_to_json(sheet)
+      const jsonData = xlsx.utils.sheet_to_json(sheet)
 
       const students = jsonData.map((row: any) => ({
         name: row['姓名'] || row['name'],

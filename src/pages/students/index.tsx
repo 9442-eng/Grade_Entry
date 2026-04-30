@@ -124,7 +124,16 @@ export default function StudentsPage() {
     }
   }
 
+  // 导入学生弹窗
+  const [showImportDialog, setShowImportDialog] = useState(false)
+  const [importClassId, setImportClassId] = useState('')
+
   const handleUploadExcel = async () => {
+    if (!importClassId) {
+      Taro.showToast({ title: '请先选择班级', icon: 'none' })
+      return
+    }
+
     try {
       const res = await Taro.chooseMessageFile({
         count: 1,
@@ -135,19 +144,32 @@ export default function StudentsPage() {
       const tempFilePath = res.tempFiles[0].path
       setLoading(true)
 
-      const uploadRes = await Network.uploadFile({
+      // 读取文件内容
+      const fs = Taro.getFileSystemManager()
+      const fileContent = fs.readFileSync(tempFilePath, 'base64')
+
+      const token = Taro.getStorageSync('token')
+      const result = await Network.request({
         url: '/api/students/upload',
-        filePath: tempFilePath,
-        name: 'file'
+        method: 'POST',
+        header: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        data: {
+          file: fileContent,
+          class_id: importClassId
+        }
       })
 
-      const result = JSON.parse(uploadRes.data)
-      if (result.code === 200) {
-        Taro.showToast({ title: `成功导入 ${result.data.count} 名学生`, icon: 'success' })
+      if (result.data.code === 200) {
+        Taro.showToast({ title: `成功导入 ${result.data.data?.count || 0} 名学生`, icon: 'success' })
+        setShowImportDialog(false)
+        setImportClassId('')
         fetchStudents()
         fetchClasses()
       } else {
-        Taro.showToast({ title: result.msg || '上传失败', icon: 'none' })
+        Taro.showToast({ title: result.data.msg || '上传失败', icon: 'none' })
       }
     } catch (error) {
       console.error('上传失败', error)
@@ -358,11 +380,17 @@ export default function StudentsPage() {
             </Button>
             <Button
               className="flex-1 bg-blue-500"
-              onClick={handleUploadExcel}
+              onClick={() => {
+                if (classes.length === 0) {
+                  Taro.showToast({ title: '请先创建班级', icon: 'none' })
+                  return
+                }
+                setShowImportDialog(true)
+              }}
               disabled={loading}
             >
               <Upload size={18} color="#ffffff" className="mr-2" />
-              {loading ? '处理中...' : '上传名单'}
+              导入名单
             </Button>
             <Button
               className="flex-1 bg-green-500"
@@ -665,6 +693,55 @@ export default function StudentsPage() {
             <Button variant="outline" onClick={() => setShowClassDialog(false)}>取消</Button>
             <Button onClick={handleAddClass} disabled={loading}>
               确认创建
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 导入学生弹窗 */}
+      <Dialog open={showImportDialog} onOpenChange={setShowImportDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>导入学生名单</DialogTitle>
+          </DialogHeader>
+          <View className="space-y-4 py-4">
+            <View>
+              <Text className="block text-sm font-medium text-gray-700 mb-1">选择班级 *</Text>
+              <View className="bg-gray-50 rounded-lg px-4 py-3">
+                <View className="flex flex-wrap gap-2">
+                  {classes.map((cls) => (
+                    <View
+                      key={cls.id}
+                      className={`px-3 py-1 rounded-full text-sm cursor-pointer ${importClassId === cls.id ? 'bg-blue-500 text-white' : 'bg-gray-200'}`}
+                      onClick={() => setImportClassId(cls.id)}
+                    >
+                      {cls.name}
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </View>
+            <View className="bg-blue-50 rounded-lg p-3">
+              <Text className="block text-sm text-blue-700">
+                提示：{'\n'}
+                1. 请先下载模板，按格式填写学生信息{'\n'}
+                2. Excel 文件需包含「姓名」和「学号」两列{'\n'}
+                3. 导入的学生将自动关联到所选班级
+              </Text>
+            </View>
+          </View>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setShowImportDialog(false)
+                setImportClassId('')
+              }}
+            >
+              取消
+            </Button>
+            <Button onClick={handleUploadExcel} disabled={loading || !importClassId}>
+              {loading ? '处理中...' : '选择文件导入'}
             </Button>
           </DialogFooter>
         </DialogContent>
