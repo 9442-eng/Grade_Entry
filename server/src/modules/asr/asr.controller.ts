@@ -1,13 +1,13 @@
 import { Controller, Post, Body, HttpCode } from '@nestjs/common'
-import { ASRService } from './asr.service'
+import { AsrService } from './asr.service'
 import { RecognizeDto } from './dto/recognize.dto'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
 import { UseGuards } from '@nestjs/common'
 
 @Controller('asr')
 @UseGuards(JwtAuthGuard)
-export class ASRController {
-  constructor(private readonly asrService: ASRService) {}
+export class AsrController {
+  constructor(private readonly asrService: AsrService) {}
 
   /**
    * 语音识别接口
@@ -38,23 +38,22 @@ export class ASRController {
 
     console.log('开始语音识别，音频数据长度:', audioData.length)
 
-    // 调用语音识别服务
-    const result = await this.asrService.recognize(audioData)
-
-    if (result.success) {
-      console.log('语音识别成功:', result.text)
+    try {
+      // 调用语音识别服务
+      const text = await this.asrService.recognize(audioData)
+      console.log('语音识别成功:', text)
       return {
         code: 200,
         msg: 'success',
         data: {
-          text: result.text
+          text
         }
       }
-    } else {
-      console.error('语音识别失败:', result.error)
+    } catch (error) {
+      console.error('语音识别失败:', error.message)
       return {
         code: 400,
-        msg: result.error || '语音识别失败',
+        msg: error.message || '语音识别失败',
         data: null
       }
     }

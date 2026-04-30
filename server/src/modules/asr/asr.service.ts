@@ -1,208 +1,172 @@
-import { Injectable, BadRequestException } from '@nestjs/common'
-import axios from 'axios'
-
-interface BaiduASRConfig {
-  apiKey: string
-  secretKey: string
-}
-
-interface ASRResult {
-  success: boolean
-  text: string
-  error?: string
-}
+import { Injectable, Logger } from '@nestjs/common';
+import axios from 'axios';
+import * as crypto from 'crypto';
 
 @Injectable()
-export class ASRService {
-  private config: BaiduASRConfig
-  private accessToken: string
-  private tokenExpireTime: number = 0
-  private cuid: string
+export class AsrService {
+  private readonly logger = new Logger(AsrService.name);
 
-  constructor() {
-    this.config = {
-      apiKey: process.env.BAIDU_ASR_API_KEY || '',
-      secretKey: process.env.BAIDU_ASR_SECRET_KEY || ''
-    }
-    // 生成唯一的设备标识符（使用时间戳，符合百度要求）
-    this.cuid = Date.now().toString()
-    console.log('ASR Service 配置:', {
-      apiKey: this.config.apiKey ? '已配置' : '未配置',
-      secretKey: this.config.secretKey ? '已配置' : '未配置',
-      cuid: this.cuid
-    })
-  }
+  private readonly BAIDU_API_KEY = process.env.BAIDU_API_KEY || 'lv39tbf2MmkqTmgf4xZK0c62';
+  private readonly BAIDU_SECRET_KEY = process.env.BAIDU_SECRET_KEY || 'ZaEN8sfC9IKFY3W3GWHbkVuU6JCOsidD';
+  private readonly BAIDU_APP_ID = process.env.BAIDU_APP_ID || '118106448';
 
-  /**
-   * 获取百度语音识别访问令牌
-   */
+  private cachedToken: string | null = null;
+  private tokenExpireTime: number = 0;
+
   private async getAccessToken(): Promise<string> {
-    // 如果 token 未过期，直接返回
-    if (this.accessToken && Date.now() < this.tokenExpireTime) {
-      return this.accessToken
+    // 检查缓存的 token 是否有效
+    if (this.cachedToken && Date.now() < this.tokenExpireTime) {
+      return this.cachedToken;
     }
 
+    const url = 'https://aip.baidubce.com/oauth/2.0/token';
+    const params = {
+      grant_type: 'client_credentials',
+      client_id: this.BAIDU_API_KEY,
+      client_secret: this.BAIDU_SECRET_KEY,
+    };
+
     try {
-      const response = await axios.post(
-        'https://aip.baidubce.com/oauth/2.0/token',
-        null,
-        {
-          params: {
-            grant_type: 'client_credentials',
-            client_id: this.config.apiKey,
-            client_secret: this.config.secretKey
-          }
-        }
-      )
+      const response = await axios.post(url, null, { params });
+      const data = response.data;
 
-      this.accessToken = response.data.access_token
-      this.tokenExpireTime = Date.now() + (response.data.expires_in - 300) * 1000 // 提前 5 分钟过期
+      this.cachedToken = data.access_token;
+      // 设置过期时间，提前 5 分钟过期
+      this.tokenExpireTime = Date.now() + (data.expires_in - 300) * 1000;
 
-      return this.accessToken
+      this.logger.log(`获取 Token 成功: ${this.cachedToken?.substring(0, 20)}...`);
+      return this.cachedToken!;
     } catch (error) {
-      console.error('获取百度语音识别 Token 失败', error)
-      throw new BadRequestException('语音识别服务配置错误')
+      this.logger.error(`获取 Token 失败: ${error.message}`);
+      throw new Error('获取百度 API Token 失败');
     }
   }
 
   /**
-   * 识别语音（WAV 格式 base64）
+   * 识别音频数据
+   * @param audioData Base64 编码的音频数据（WAV 或 PCM 格式）
+   * @returns 识别结果文本
    */
-  async recognize(audioData: string): Promise<ASRResult> {
+  async recognize(audioData: string): Promise<string> {
+    this.logger.log('开始语音识别...');
+
+    // 解码 Base64 音频数据
+    let wavBuffer: Buffer;
     try {
-      console.log('开始识别音频，base64 数据长度:', audioData.length)
+      wavBuffer = Buffer.from(audioData, 'base64');
+    } catch (error) {
+      this.logger.error(`Base64 解码失败: ${error.message}`);
+      throw new Error('音频数据格式错误');
+    }
 
-      // 获取访问令牌
-      const accessToken = await this.getAccessToken()
-      console.log('Access Token 已获取:', accessToken ? '是' : '否')
+    // 检测是否是 WAV 文件（包含 RIFF 头）
+    let pcmData: Buffer;
+    let audioFormat: string;
+    let sampleRate: number;
 
-      // 计算原始音频数据的字节数（base64 解码后的字节数）
-      const audioBytesLength = Math.floor((audioData.length * 3) / 4)
+    if (wavBuffer.slice(0, 4).toString() === 'RIFF' && wavBuffer.slice(8, 12).toString() === 'WAVE') {
+      this.logger.log('检测到 WAV 文件格式');
 
-      // 检测并提取 WAV 文件中的 PCM 数据
-      let pcmData: string
-      let rate: number
+      // 解析 WAV 文件头
+      audioFormat = 'wav';
+      sampleRate = wavBuffer.readUInt32LE(24);
+      const channels = wavBuffer.readUInt16LE(22);
+      const bitsPerSample = wavBuffer.readUInt16LE(34);
 
-      // WAV 文件以 "UklGR" 开头
-      console.log('音频数据开头:', audioData.substring(0, 10))
-      console.log('是否以 UklGR 开头:', audioData.startsWith('UklGR'))
+      this.logger.log(`WAV 格式参数: 采样率=${sampleRate}Hz, 声道=${channels}, 位深=${bitsPerSample}`);
 
-      if (audioData.startsWith('UklGR')) {
-        console.log('进入 WAV 文件处理分支')
-        // 提取 WAV 文件中的 PCM 数据
-        const wavBuffer = Buffer.from(audioData, 'base64')
+      // 提取 PCM 数据（WAV 文件头 44 字节）
+      pcmData = wavBuffer.slice(44);
 
-        // 从 WAV 文件头读取采样率（字节 24-27）
-        rate = wavBuffer.readUInt32LE(24)
-        console.log(`从 WAV 文件头读取采样率: ${rate}Hz`)
-
-        // 查找 "data" 标记，PCM 数据在其后
-        const dataIndex = wavBuffer.indexOf('data')
-        if (dataIndex !== -1) {
-          // data 标记后 4 字节是数据长度，再后是 PCM 数据
-          const pcmStart = dataIndex + 8
-          pcmData = wavBuffer.subarray(pcmStart).toString('base64')
-          console.log('检测到 WAV 文件，提取 PCM 数据，提取后长度:', pcmData.length)
-        } else {
-          pcmData = audioData
-          console.log('未找到 data 标记，使用原始数据')
-        }
-      } else {
-        console.log('进入 PCM 数据分支（前端已移除 WAV 文件头）')
-        pcmData = audioData
-        // 前端录音配置为 16000Hz，所以这里也使用 16000Hz
-        rate = 16000
-        console.log(`使用默认采样率: ${rate}Hz（匹配前端配置）`)
+      // 验证采样率
+      if (sampleRate !== 16000 && sampleRate !== 8000) {
+        throw new Error(`不支持的采样率: ${sampleRate}Hz，仅支持 8kHz 或 16kHz`);
       }
+    } else {
+      // 假设是原始 PCM 数据，使用 16kHz 采样率
+      this.logger.log('使用原始 PCM 格式，采样率 16000Hz');
+      audioFormat = 'pcm';
+      sampleRate = 16000;
+      pcmData = wavBuffer;
+    }
 
-      console.log(`最终使用的采样率: ${rate}Hz`)
+    // 计算音频时长（秒）
+    const duration = pcmData.length / (sampleRate * 2); // 16位 = 2 字节
 
-      const pcmBytesLength = Math.floor((pcmData.length * 3) / 4)
+    this.logger.log(`音频数据: 大小=${pcmData.length} bytes, 时长=${duration.toFixed(2)}s`);
 
-      // 计算音频时长（秒）
-      // 16kHz、单声道、16位音频：每秒 = rate * channel * 2 字节
-      const audioDuration = pcmBytesLength / (rate * 1 * 2)
-      // 保留两位小数（百度 API 要求）
-      const len = Math.round(audioDuration * 100) / 100
+    // 获取 access token
+    const accessToken = await this.getAccessToken();
 
-      console.log('请求数据:', {
-        format: 'pcm',
-        rate: rate,
-        channel: 1,
-        len: len,
-        bytes: pcmBytesLength,
-        duration: audioDuration.toFixed(4) + 's',
-        rateType: typeof rate
-      })
+    // 使用 dev_pid 1537（普通话模型，支持 16kHz 和 8kHz）
+    const devPid = 1537;
+    const cuid = `grade_${Date.now()}`;
 
-      // 使用请求体方式发送参数（百度 API 标准方式）
-      // 使用 dev_pid=1537（普通话，支持 8k/16k PCM）
-      const url = `https://vop.baidu.com/server_api?dev_pid=1537&cuid=${this.cuid}&token=${accessToken}`
+    // 重要：将所有参数放在请求体中，而不是 URL 参数中
+    const requestBody = {
+      format: audioFormat,
+      rate: sampleRate,
+      channel: 1,
+      len: pcmData.length,
+      speech: pcmData.toString('base64'),
+      dev_pid: devPid,
+      cuid: cuid,
+      token: accessToken,
+    };
 
-      const requestData = {
-        format: 'pcm',
-        rate: rate,
-        channel: 1,
-        len: len,
-        speech: pcmData
-      }
+    this.logger.log(`请求参数: format=${audioFormat}, rate=${sampleRate}, len=${pcmData.length}, dev_pid=${devPid}`);
 
-      const response = await axios.post(url, requestData, {
+    // 调用百度语音识别 API
+    const url = 'https://vop.baidu.com/server_api';
+
+    try {
+      const response = await axios.post(url, requestBody, {
         headers: {
-          'Content-Type': 'application/json'
-        }
-      })
+          'Content-Type': 'application/json',
+        },
+        timeout: 10000,
+      });
 
-      console.log('百度 API 响应:', {
-        errNo: response.data.err_no,
-        errMsg: response.data.err_msg,
-        result: response.data.result
-      })
+      const result = response.data;
 
-      if (response.data.err_no === 0) {
-        return {
-          success: true,
-          text: response.data.result[0] || ''
-        }
-      } else {
-        console.error('百度语音识别失败', response.data)
-        return {
-          success: false,
-          text: '',
-          error: `识别失败: ${this.getErrorMessage(response.data.err_no)}`
-        }
+      this.logger.log(`百度 API 响应: err_no=${result.err_no}, err_msg=${result.err_msg}`);
+
+      if (result.err_no !== 0) {
+        // 详细的错误信息
+        const errorMessages: Record<number, string> = {
+          3300: '音频参数不正确',
+          3301: '音频质量过差',
+          3302: '鉴权失败',
+          3303: '语音服务器后端问题',
+          3307: '音频过长',
+          3308: '音频过短',
+          3309: '音频格式错误',
+          3310: '输入参数不正确',
+          3311: '音频解码失败',
+          3312: '不支持采样率',
+          3313: '不支持编码',
+          3314: '不支持声道数',
+        };
+
+        const errorMsg = errorMessages[result.err_no] || result.err_msg;
+        this.logger.error(`语音识别失败: [${result.err_no}] ${errorMsg}`);
+        throw new Error(`语音识别失败: ${errorMsg}`);
       }
+
+      // 提取识别结果
+      const recognitionResult = result.result?.[0] || '';
+      this.logger.log(`识别结果: ${recognitionResult}`);
+
+      return recognitionResult;
     } catch (error) {
-      console.error('语音识别失败', error)
-      if (error.response) {
-        console.error('错误响应:', error.response.data)
+      if (error.response?.data) {
+        const errorData = error.response.data;
+        this.logger.error(`百度 API 错误: [${errorData.err_no}] ${errorData.err_msg}`);
+        throw new Error(`语音识别失败: ${errorData.err_msg}`);
       }
-      return {
-        success: false,
-        text: '',
-        error: '语音识别服务异常，请重试'
-      }
-    }
-  }
 
-  /**
-   * 获取错误信息
-   */
-  private getErrorMessage(errNo: number): string {
-    const errorMap: { [key: number]: string } = {
-      3300: '输入参数不正确',
-      3301: '音频质量过差无法识别',
-      3302: '鉴权失败',
-      3303: '语音服务器后端问题',
-      3307: '音频过长',
-      3308: '音频过短',
-      3309: '音频格式不支持',
-      3310: '音频下载失败',
-      3311: '音频解码失败',
-      3312: '语音识别失败',
-      3331: '参数过长',
-      3333: '音频速率不匹配'
+      this.logger.error(`请求失败: ${error.message}`);
+      throw error;
     }
-    return errorMap[errNo] || '未知错误'
   }
 }
