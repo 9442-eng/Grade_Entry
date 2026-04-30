@@ -30,15 +30,21 @@ export class GradesService {
     return data
   }
 
-  async getGrades(userId: string) {
-    const { data, error } = await this.client
+  async getGrades(userId: string, classId?: string) {
+    let query = this.client
       .from('grades')
       .select(`
         *,
-        students (name, student_no)
+        students (name, student_no, class_id, classes(name))
       `)
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
+
+    if (classId) {
+      query = query.eq('students.class_id', classId)
+    }
+
+    const { data, error } = await query
 
     if (error) {
       throw new Error(`查询失败: ${error.message}`)
@@ -47,7 +53,8 @@ export class GradesService {
     return data.map((item: any) => ({
       ...item,
       student_name: item.students.name,
-      student_no: item.students.student_no
+      student_no: item.students.student_no,
+      class_name: item.students.classes?.name || '未分班'
     }))
   }
 
@@ -73,8 +80,8 @@ export class GradesService {
     }))
   }
 
-  async exportGrades(userId: string) {
-    const grades = await this.getGrades(userId)
+  async exportGrades(userId: string, classId?: string) {
+    const grades = await this.getGrades(userId, classId)
 
     if (grades.length === 0) {
       throw new Error('暂无成绩数据')
@@ -84,16 +91,59 @@ export class GradesService {
     const wb = utils.book_new()
 
     const wsData = grades.map(g => ({
+      '班级': g.class_name,
       '姓名': g.student_name,
       '学号': g.student_no,
       '科目': g.subject,
-      '分数': g.score
+      '分数': g.score,
+      '录入时间': new Date(g.created_at).toLocaleDateString()
     }))
     const ws = utils.json_to_sheet(wsData)
-    utils.book_append_sheet(wb, ws, '成绩表')
+    
+    // 设置列宽
+    ws['!cols'] = [
+      { wch: 15 },
+      { wch: 10 },
+      { wch: 15 },
+      { wch: 10 },
+      { wch: 10 },
+      { wch: 15 }
+    ]
+    
+    const sheetName = classId ? '班级成绩' : '全部成绩'
+    utils.book_append_sheet(wb, ws, sheetName)
 
     const excelBuffer = write(wb, { type: 'buffer', bookType: 'xlsx' })
     return excelBuffer
+  }
+
+  async getGradesByStudent(userId: string, studentId: string) {
+    const { data, error } = await this.client
+      .from('grades')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('student_id', studentId)
+      .order('created_at', { ascending: false })
+
+    if (error) {
+      throw new Error(`查询失败: ${error.message}`)
+    }
+
+    return data || []
+  }
+
+  async deleteGrade(userId: string, gradeId: string) {
+    const { error } = await this.client
+      .from('grades')
+      .delete()
+      .eq('id', gradeId)
+      .eq('user_id', userId)
+
+    if (error) {
+      throw new Error(`删除失败: ${error.message}`)
+    }
+
+    return { success: true }
   }
 
   async parseGradeText(userId: string, text: string) {

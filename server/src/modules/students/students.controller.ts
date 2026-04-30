@@ -1,4 +1,4 @@
-import { Controller, Get, Post, UseInterceptors, UploadedFile, HttpCode, Headers, Inject, Res } from '@nestjs/common'
+import { Controller, Get, Post, Put, Delete, Body, Param, UseInterceptors, UploadedFile, HttpCode, Headers, Res } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
 import { StudentsService } from './students.service'
@@ -11,13 +11,18 @@ export class StudentsController {
     private readonly authService: AuthService
   ) {}
 
+  private async getUserId(authHeader: string): Promise<string> {
+    const token = authHeader?.replace('Bearer ', '')
+    const payload = await this.authService.verifyToken(token)
+    return payload.userId
+  }
+
   @Post('upload')
   @HttpCode(200)
   @UseInterceptors(FileInterceptor('file'))
-  async upload(@UploadedFile() file: Express.Multer.File, @Headers('authorization') authHeader: string) {
+  async upload(@UploadedFile() file: Express.Multer.File, @Body() body: { class_id?: string }, @Headers('authorization') authHeader: string) {
     try {
-      const token = authHeader?.replace('Bearer ', '')
-      const { userId } = await this.authService.verifyToken(token)
+      const userId = await this.getUserId(authHeader)
 
       const { read } = require('xlsx')
       const workbook = read(file.buffer, { type: 'buffer' })
@@ -26,7 +31,8 @@ export class StudentsController {
 
       const students = jsonData.map((row: any) => ({
         name: row['姓名'] || row['name'],
-        student_no: String(row['学号'] || row['student_no'])
+        student_no: String(row['学号'] || row['student_no']),
+        class_id: body.class_id || null
       })).filter(s => s.name && s.student_no)
 
       const result = await this.studentsService.uploadStudents(userId, students)
@@ -38,21 +44,55 @@ export class StudentsController {
 
   @Get()
   @HttpCode(200)
-  async getAll(@Headers('authorization') authHeader: string) {
+  async getAll(@Headers('authorization') authHeader: string, @Body('class_id') classId?: string) {
     try {
-      const token = authHeader?.replace('Bearer ', '')
-      const { userId } = await this.authService.verifyToken(token)
-
-      const students = await this.studentsService.getStudents(userId)
+      const userId = await this.getUserId(authHeader)
+      const students = await this.studentsService.getStudents(userId, classId)
       return { code: 200, msg: 'success', data: students }
     } catch (error) {
       return { code: 400, msg: error.message || '查询失败', data: null }
     }
   }
 
+  @Post()
+  @HttpCode(200)
+  async create(@Body() body: { name: string; student_no: string; class_id?: string }, @Headers('authorization') authHeader: string) {
+    try {
+      const userId = await this.getUserId(authHeader)
+      const student = await this.studentsService.createStudent(userId, body.name, body.student_no, body.class_id)
+      return { code: 200, msg: 'success', data: student }
+    } catch (error) {
+      return { code: 400, msg: error.message || '创建失败', data: null }
+    }
+  }
+
+  @Put(':id')
+  @HttpCode(200)
+  async update(@Param('id') id: string, @Body() body: { name: string; student_no: string; class_id?: string }, @Headers('authorization') authHeader: string) {
+    try {
+      const userId = await this.getUserId(authHeader)
+      const student = await this.studentsService.updateStudent(userId, id, body.name, body.student_no, body.class_id)
+      return { code: 200, msg: 'success', data: student }
+    } catch (error) {
+      return { code: 400, msg: error.message || '更新失败', data: null }
+    }
+  }
+
+  @Delete(':id')
+  @HttpCode(200)
+  async delete(@Param('id') id: string, @Headers('authorization') authHeader: string) {
+    try {
+      const userId = await this.getUserId(authHeader)
+      await this.studentsService.deleteStudent(userId, id)
+      return { code: 200, msg: 'success', data: null }
+    } catch (error) {
+      return { code: 400, msg: error.message || '删除失败', data: null }
+    }
+  }
+
   @Get('template')
   @HttpCode(200)
-  async downloadTemplate(@Res() res: Response) {
+  async downloadTemplate(@Body() body: { class_id?: string }, @Res() res: Response) {
     try {
       const { utils, write } = require('xlsx')
 
